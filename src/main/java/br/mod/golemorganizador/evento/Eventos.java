@@ -2,6 +2,7 @@ package br.mod.golemorganizador.evento;
 
 import br.mod.golemorganizador.Config;
 import br.mod.golemorganizador.bau.Baus;
+import br.mod.golemorganizador.bau.Colmeia;
 import br.mod.golemorganizador.bau.Molduras;
 import br.mod.golemorganizador.categoria.PerfilBau;
 import br.mod.golemorganizador.golem.AdaptadorGolem;
@@ -161,9 +162,15 @@ public final class Eventos {
             BlockPos canon = Baus.canonico(level, pos);
             PerfilBau perfil = PerfilBau.de(c);
             Molduras m = Molduras.ler(level, canon);
+            Colmeia.RegistroBau reg = Colmeia.atualizarBau(level, canon, c);
+            UUID reserva = Colmeia.quemReservou(level, canon);
+
             p.sendSystemMessage(Component.literal("Categorias deste bau: " + perfil.resumo()));
             p.sendSystemMessage(Component.literal("Molduras: " + m.itens().size() + " item(ns)"
                     + (m.diversos() ? ", marcado como DIVERSOS" : "")));
+            p.sendSystemMessage(Component.literal("Colmeia: pos canonica " + canon.getX() + " " + canon.getY() + " " + canon.getZ()
+                    + (reg.cheio ? " [CHEIO]" : " [COM ESPACO]")
+                    + (reserva != null ? " | Reservado por golem" : " | Livre")));
         }
     }
 
