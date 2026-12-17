@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "golemorganizador"
-version = "0.1.0"
+version = "0.2.0"
 displayName = "Golem Organizador"
 description = '''
 Golem de cobre que entende o contexto dos baus e organiza seus itens sozinho.
@@ -13,13 +13,13 @@ Golem de cobre que entende o contexto dos baus e organiza seus itens sozinho.
 [[dependencies.golemorganizador]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3,)"
+versionRange = "[26.4,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.golemorganizador]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.3,)"
+versionRange = "[26.4,)"
 ordering = "NONE"
 side = "BOTH"
