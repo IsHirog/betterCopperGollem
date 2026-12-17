@@ -167,7 +167,7 @@ public final class Eventos {
         }
     }
 
-    private static void cancelar(PlayerInteractEvent ev) {
+    private static void cancelar(PlayerInteractEvent.RightClickBlock ev) {
         ev.setCancellationResult(InteractionResult.SUCCESS);
         ev.setCanceled(true);
     }

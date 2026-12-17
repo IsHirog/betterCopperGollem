@@ -4,6 +4,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.WrittenBookContent;
@@ -57,7 +58,15 @@ public final class Livro {
     public static void dar(ServerPlayer jogador) {
         ItemStack livro = criar();
         if (!jogador.getInventory().add(livro)) {
-            jogador.drop(livro, false);
+            ItemEntity drop = new ItemEntity(
+                    jogador.level(),
+                    jogador.getX(),
+                    jogador.getY(),
+                    jogador.getZ(),
+                    livro
+            );
+            drop.setNoPickUpDelay();
+            jogador.level().addFreshEntity(drop);
         }
     }
 
