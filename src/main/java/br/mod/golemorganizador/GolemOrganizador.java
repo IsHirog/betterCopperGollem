@@ -12,7 +12,7 @@ public class GolemOrganizador {
     public static final String MOD_ID = "golemorganizador";
 
     public GolemOrganizador(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
+        container.registerConfig(ModConfig.Type.SYNCED, Config.SPEC);
         NeoForge.EVENT_BUS.register(Eventos.class);
     }
 }
