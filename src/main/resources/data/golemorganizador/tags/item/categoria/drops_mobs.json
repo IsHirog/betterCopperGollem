@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:bone", "minecraft:string", "minecraft:gunpowder", "minecraft:spider_eye", "minecraft:rotten_flesh",
+    "minecraft:ender_pearl", "minecraft:blaze_rod", "minecraft:blaze_powder", "minecraft:slime_ball",
+    "minecraft:magma_cream", "minecraft:ghast_tear", "minecraft:feather", "minecraft:leather", "minecraft:rabbit_hide",
+    "minecraft:rabbit_foot", "minecraft:ink_sac", "minecraft:glow_ink_sac", "minecraft:phantom_membrane",
+    "minecraft:prismarine_shard", "minecraft:prismarine_crystals", "minecraft:nautilus_shell", "minecraft:shulker_shell",
+    "minecraft:nether_star", "minecraft:honeycomb", "minecraft:egg",
+    {"id": "minecraft:turtle_scute", "required": false},
+    {"id": "minecraft:scute", "required": false},
+    {"id": "minecraft:armadillo_scute", "required": false},
+    {"id": "minecraft:breeze_rod", "required": false},
+    {"id": "minecraft:wind_charge", "required": false}
+  ]
+}

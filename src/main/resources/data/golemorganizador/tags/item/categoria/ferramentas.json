@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:swords", "#minecraft:pickaxes", "#minecraft:axes", "#minecraft:shovels", "#minecraft:hoes",
+    "#minecraft:head_armor", "#minecraft:chest_armor", "#minecraft:leg_armor", "#minecraft:foot_armor",
+    "minecraft:bow", "minecraft:crossbow", "minecraft:trident", "minecraft:shield", "minecraft:shears",
+    "minecraft:flint_and_steel", "minecraft:fishing_rod", "minecraft:arrow", "minecraft:spectral_arrow",
+    "minecraft:elytra", "minecraft:compass", "minecraft:clock", "minecraft:spyglass", "minecraft:mace"
+  ]
+}

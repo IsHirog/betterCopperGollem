@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:stone", "minecraft:cobblestone", "minecraft:deepslate", "minecraft:cobbled_deepslate",
+    "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:tuff", "minecraft:dirt",
+    "minecraft:coarse_dirt", "minecraft:gravel", "minecraft:glass", "minecraft:bricks", "minecraft:netherrack",
+    "minecraft:end_stone", "minecraft:obsidian",
+    "#minecraft:sand", "#minecraft:stone_bricks", "#minecraft:terracotta", "#minecraft:stairs", "#minecraft:slabs",
+    "#minecraft:walls", "#minecraft:wool"
+  ]
+}

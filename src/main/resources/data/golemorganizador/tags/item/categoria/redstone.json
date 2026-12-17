@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:redstone", "minecraft:redstone_block", "minecraft:redstone_torch", "minecraft:redstone_lamp",
+    "minecraft:repeater", "minecraft:comparator", "minecraft:observer", "minecraft:piston", "minecraft:sticky_piston",
+    "minecraft:dispenser", "minecraft:dropper", "minecraft:hopper", "minecraft:lever", "minecraft:target",
+    "minecraft:daylight_detector", "minecraft:tripwire_hook", "minecraft:note_block", "minecraft:slime_block",
+    "minecraft:honey_block", "minecraft:tnt", "minecraft:lightning_rod", "minecraft:sculk_sensor",
+    "minecraft:calibrated_sculk_sensor", "#minecraft:buttons"
+  ]
+}

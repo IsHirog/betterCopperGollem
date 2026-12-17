@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:coal", "minecraft:charcoal", "minecraft:raw_iron", "minecraft:raw_copper", "minecraft:raw_gold",
+    "minecraft:iron_ingot", "minecraft:copper_ingot", "minecraft:gold_ingot", "minecraft:netherite_ingot",
+    "minecraft:netherite_scrap", "minecraft:ancient_debris", "minecraft:iron_nugget", "minecraft:gold_nugget",
+    "minecraft:diamond", "minecraft:emerald", "minecraft:lapis_lazuli", "minecraft:amethyst_shard", "minecraft:quartz",
+    "#minecraft:iron_ores", "#minecraft:gold_ores", "#minecraft:copper_ores", "#minecraft:coal_ores",
+    "#minecraft:diamond_ores", "#minecraft:emerald_ores", "#minecraft:lapis_ores", "#minecraft:redstone_ores",
+    {"id": "#c:ores", "required": false},
+    {"id": "#c:ingots", "required": false},
+    {"id": "#c:raw_materials", "required": false},
+    {"id": "#c:gems", "required": false},
+    {"id": "#c:nuggets", "required": false}
+  ]
+}
