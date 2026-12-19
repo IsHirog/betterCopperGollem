@@ -1,10 +1,10 @@
 package br.mod.golemorganizador.golem;
 
 import br.mod.golemorganizador.Config;
+import br.mod.golemorganizador.GolemOrganizador;
 import br.mod.golemorganizador.bau.Baus;
 import br.mod.golemorganizador.bau.Colmeia;
 import br.mod.golemorganizador.bau.Inserir;
-import br.mod.golemorganizador.bau.Molduras;
 import br.mod.golemorganizador.categoria.PerfilBau;
 import br.mod.golemorganizador.categoria.Pontuador;
 import br.mod.golemorganizador.golem.EstadoGolem.Acao;
@@ -21,25 +21,29 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Cerebro do golem integrado com a Colmeia compartilhada.
- * Maquina de estados:
- *  OCIOSO -> (acha item no bau de cobre) -> INDO -> ESPERANDO -> PEGAR -> DECIDINDO
- *  DECIDINDO -> cascata semantica (Colmeia + Pontuador) / explora / diversos / overflow / devolve
+ * Cerebro do golem. Maquina de estados:
+ *  OCIOSO -> acha item no bau de cobre -> INDO -> ESPERANDO -> PEGAR -> DECIDINDO
+ *  DECIDINDO -> Pontuador (moldura > empilhar > categoria > parecido > diversos/vazio)
+ *            -> (memoria: explora bau desconhecido) -> overflow -> devolve ao bau de cobre
+ *  INDO -> ESPERANDO -> GUARDAR -> OCIOSO
+ * Regra de ouro: toda saida termina com a mao vazia (guardou, devolveu ou largou). Nunca fica preso.
  */
 public final class Controle {
     private static final Map<UUID, EstadoGolem> ESTADOS = new HashMap<>();
 
-    private record Destino(BlockPos pos, Container container, Molduras molduras) {}
+    /** Baus que o golem pode considerar agora (candidatos avaliaveis + os que ele ainda nao conhece). */
+    public record Cenario(List<Pontuador.Candidato<BlockPos>> candidatos, List<BlockPos> desconhecidos) {}
 
     private Controle() {}
 
@@ -50,10 +54,13 @@ public final class Controle {
     }
 
     public static void remover(Entity e) {
-        EstadoGolem st = ESTADOS.remove(e.getUUID());
-        if (st != null && st.alvo != null && e.level() instanceof ServerLevel level) {
-            Colmeia.liberar(level, st.alvo, e.getUUID());
-        }
+        ESTADOS.remove(e.getUUID());
+        if (e.level() instanceof ServerLevel level) Colmeia.liberarTudo(level, e.getUUID());
+    }
+
+    /** Ao fechar o mundo: nada de estado estatico vazando para o proximo mundo. */
+    public static void limparTudo() {
+        ESTADOS.clear();
     }
 
     public static void aoEntrar(Mob golem) {
@@ -78,18 +85,33 @@ public final class Controle {
         Persistencia.gravar(golem, "go_overflow", e.overflow == null ? "" : String.valueOf(e.overflow.asLong()));
     }
 
-    /** Agachar + mao vazia: esquece memoria, overflow e libera reserva na colmeia. */
+    /** Agachar + mao vazia: esquece memoria, overflow e tudo mais. */
     public static void esquecer(Mob golem) {
         EstadoGolem e = estado(golem);
-        if (e.alvo != null && golem.level() instanceof ServerLevel level) {
-            Colmeia.liberar(level, e.alvo, golem.getUUID());
-        }
         e.memoria = new MemoriaGolem();
         e.overflow = null;
         e.ignorados.clear();
         e.bloqueados.clear();
         e.falhas.clear();
+        e.cacheTick = -100000L;
         salvar(golem, e);
+    }
+
+    /** Linhas de texto para o graveto no golem. */
+    public static List<String> descrever(Mob golem) {
+        EstadoGolem e = estado(golem);
+        ItemStack mao = AdaptadorGolem.mao(golem);
+        List<String> l = new ArrayList<>();
+        l.add("Fase: " + e.fase + (e.fase == Fase.OCIOSO ? "" : " (" + e.acao + ")"));
+        l.add("Na mao: " + (mao.isEmpty() ? "nada" : mao.getCount() + "x " + idItem(mao)));
+        if (e.alvo != null && e.fase != Fase.OCIOSO) {
+            l.add("Destino: " + e.alvo.getX() + " " + e.alvo.getY() + " " + e.alvo.getZ());
+        }
+        l.add("Ultima decisao: " + e.ultimaDecisao);
+        l.add("Overflow: " + (e.overflow == null ? "nenhum"
+                : e.overflow.getX() + " " + e.overflow.getY() + " " + e.overflow.getZ()));
+        l.add("Baus ignorados agora: " + e.bloqueados.size() + " | itens ignorados: " + e.ignorados.size());
+        return l;
     }
 
     // ------------------------------------------------------------------ tick
@@ -113,36 +135,90 @@ public final class Controle {
         e.retentativas = 0;
     }
 
+    // ------------------------------------------------------------------ cache de baus
+
+    private static void atualizarCache(ServerLevel level, Mob golem, EstadoGolem e, long agora) {
+        if (e.cacheOrigens != null && agora - e.cacheTick < Config.CACHE_VARREDURA_TICKS.get()) return;
+        int h = Config.HORIZONTAL_RANGE.get();
+        int v = Config.VERTICAL_RANGE.get();
+        e.cacheOrigens = Baus.origens(level, golem.blockPosition(), h, v);
+        e.cacheDestinos = Baus.destinos(level, golem.blockPosition(), h, v);
+        e.cacheTick = agora;
+    }
+
     // ------------------------------------------------------------------ OCIOSO
 
     private static void ocioso(ServerLevel level, Mob golem, EstadoGolem e) {
+        // item na mao (ex.: mundo recarregado no meio do trabalho)
         if (!AdaptadorGolem.mao(golem).isEmpty()) {
             mudar(e, Fase.DECIDINDO);
             return;
         }
-        int intervalo = Config.INTERVALO_OCIOSO.get();
         long agora = level.getGameTime();
-        if (agora % intervalo != Math.floorMod(golem.getId(), intervalo)) return;
+        if (agora < e.cooldownAte) return;
+        e.cooldownAte = agora + Config.INTERVALO_OCIOSO.get();
 
         e.bloqueados.values().removeIf(t -> t < agora);
         e.ignorados.values().removeIf(t -> t < agora);
+        atualizarCache(level, golem, e, agora);
 
-        for (BlockPos o : Baus.origens(level, golem.blockPosition(),
-                Config.HORIZONTAL_RANGE.get(), Config.VERTICAL_RANGE.get())) {
+        for (BlockPos o : e.cacheOrigens) {
             if (bloqueado(e, o, agora)) continue;
             Container c = Baus.abrir(level, o);
-            if (c == null || !temItemDisponivel(c, e, agora)) continue;
-            if (preparar(level, golem, e, o, Acao.PEGAR)) return;
+            if (c == null) {
+                Colmeia.remover(level, o);
+                continue;
+            }
+            if (!temItemDisponivel(level, c, e, agora)) continue;
+            if (preparar(level, golem, e, o, Acao.PEGAR, ItemStack.EMPTY)) return;
             bloquear(e, o, agora);
         }
     }
 
-    private static boolean temItemDisponivel(Container c, EstadoGolem e, long agora) {
+    private static boolean temItemDisponivel(ServerLevel level, Container c, EstadoGolem e, long agora) {
         for (int i = 0; i < c.getContainerSize(); i++) {
             ItemStack s = c.getItem(i);
-            if (!s.isEmpty() && !ignorado(e, s, agora)) return true;
+            if (!s.isEmpty() && !ignorado(level, e, s, agora)) return true;
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ cenario de decisao
+
+    /**
+     * Monta a lista de baus candidatos para um item. Usado pelo golem e pelo comando /golemorganizador testar
+     * (nesse caso e == null).
+     */
+    public static Cenario montarCenario(ServerLevel level, List<BlockPos> posicoes, ItemStack item,
+                                        Vec3 de, UUID golemId, EstadoGolem e, long agora) {
+        List<Pontuador.Candidato<BlockPos>> cands = new ArrayList<>();
+        List<BlockPos> desconhecidos = new ArrayList<>();
+        boolean lerLonge = e == null || Config.LER_A_DISTANCIA.get();
+        int considerados = 0;
+
+        for (BlockPos p : posicoes) {
+            if (considerados >= Config.MAX_CHESTS.get()) break;
+            if (e != null && (e.falhas.contains(p.asLong()) || bloqueado(e, p, agora) || p.equals(e.overflow))) continue;
+
+            Container c = Baus.abrir(level, p);
+            if (c == null) {
+                Colmeia.remover(level, p);
+                continue;
+            }
+            considerados++;
+
+            Colmeia.RegistroBau reg = Colmeia.registro(level, p, c, false);
+            if (!lerLonge && !reg.visitado && !e.memoria.conhece(p)) {
+                desconhecidos.add(p);
+                continue;
+            }
+            PerfilBau perfil = (lerLonge || reg.visitado) ? reg.perfil : e.memoria.perfil(p);
+            int livre = Inserir.capacidade(c, item) - Colmeia.reservadoPorOutros(level, p, golemId);
+            double dist = de.distanceToSqr(Vec3.atCenterOf(p));
+            cands.add(new Pontuador.Candidato<>(p, perfil, reg.molduras.itens(),
+                    reg.molduras.diversos(), livre > 0, dist));
+        }
+        return new Cenario(cands, desconhecidos);
     }
 
     // ------------------------------------------------------------------ DECIDINDO
@@ -154,111 +230,85 @@ public final class Controle {
             return;
         }
         long agora = level.getGameTime();
-        if (e.redecisoes > 6) {
-            devolver(level, golem, e);
+        if (e.redecisoes > 6) {          // trava anti-preso
+            e.ultimaDecisao = "desistiu depois de varias falhas";
+            devolver(level, golem, e, true);
             return;
         }
 
-        UUID meuId = golem.getUUID();
+        atualizarCache(level, golem, e, agora);
+        Cenario cen = montarCenario(level, e.cacheDestinos, item, golem.position(), golem.getUUID(), e, agora);
+        List<Pontuador.Candidato<BlockPos>> cands = new ArrayList<>(cen.candidatos());
+        Pontuador.Decisao<BlockPos> d = Pontuador.decidir(item, cands);
 
-        // 1) junta os baus candidatos (mais proximos primeiro), ignorando os reservados por outro golem
-        List<Destino> destinos = new ArrayList<>();
-        for (BlockPos p : Baus.destinos(level, golem.blockPosition(),
-                Config.HORIZONTAL_RANGE.get(), Config.VERTICAL_RANGE.get())) {
-            if (e.falhas.contains(p.asLong()) || bloqueado(e, p, agora)) continue;
-            if (Colmeia.reservadoPorOutro(level, p, meuId)) continue;
-            Container c = Baus.abrir(level, p);
-            if (c == null) {
-                Colmeia.removerBau(level, p);
-                continue;
-            }
-            Molduras m = Molduras.ler(level, p);
-            destinos.add(new Destino(p, c, m));
-            if (destinos.size() >= Config.MAX_CHESTS.get()) break;
-        }
-
-        // 2) baus "normais" entram na cascata semantica; diversos e overflow ficam de reserva
-        List<Pontuador.Candidato<Destino>> candidatos = new ArrayList<>();
-        for (Destino d : destinos) {
-            if (d.molduras().diversos() || d.pos().equals(e.overflow)) continue;
-            if (!Inserir.podeReceber(d.container(), item)) continue;
-
-            PerfilBau perfil;
-            if (Config.LER_A_DISTANCIA.get()) {
-                Colmeia.RegistroBau reg = Colmeia.atualizarBau(level, d.pos(), d.container());
-                perfil = reg.perfil;
-            } else {
-                Colmeia.RegistroBau reg = Colmeia.buscar(level, d.pos());
-                if (reg != null) {
-                    perfil = reg.perfil; // conhecido pela colmeia (outro golem ja visitou)
-                } else if (e.memoria.conhece(d.pos())) {
-                    perfil = e.memoria.perfil(d.pos());
-                } else {
-                    continue; // desconhecido por toda a colmeia: sera explorado abaixo
+        // modo memoria: antes de se contentar com algo fraco, visita um bau desconhecido para aprender
+        if (!Config.LER_A_DISTANCIA.get() && !cen.desconhecidos().isEmpty()
+                && (d.alvo() == null || d.nivel() == Pontuador.Nivel.VAZIO || d.nivel() == Pontuador.Nivel.DIVERSOS)) {
+            for (BlockPos p : cen.desconhecidos()) {
+                if (preparar(level, golem, e, p, Acao.INSPECIONAR, ItemStack.EMPTY)) {
+                    e.ultimaDecisao = "explorando um bau desconhecido";
+                    return;
                 }
-            }
-            candidatos.add(new Pontuador.Candidato<>(d, perfil, d.molduras().itens()));
-        }
-
-        for (int tentativa = 0; tentativa < 8; tentativa++) {
-            Optional<Destino> melhor = Pontuador.escolher(item, candidatos);
-            if (melhor.isEmpty()) break;
-            Destino d = melhor.get();
-            if (preparar(level, golem, e, d.pos(), Acao.GUARDAR)) return;
-            bloquear(e, d.pos(), agora);
-            candidatos.removeIf(c -> c.alvo() == d);
-        }
-
-        // 3) modo memoria: visita um bau ainda desconhecido por toda a colmeia
-        if (!Config.LER_A_DISTANCIA.get()) {
-            for (Destino d : destinos) {
-                if (d.molduras().diversos() || d.pos().equals(e.overflow)) continue;
-                if (Colmeia.buscar(level, d.pos()) != null || e.memoria.conhece(d.pos())) continue;
-                if (preparar(level, golem, e, d.pos(), Acao.INSPECIONAR)) return;
-                bloquear(e, d.pos(), agora);
+                bloquear(e, p, agora);
             }
         }
 
-        // 4) bau "diversos" (moldura com bau/barril)
-        for (Destino d : destinos) {
-            if (!d.molduras().diversos() || !Inserir.podeReceber(d.container(), item)) continue;
-            if (preparar(level, golem, e, d.pos(), Acao.GUARDAR)) return;
-            bloquear(e, d.pos(), agora);
+        // tenta o melhor; se nao der para chegar la, bloqueia e tenta o proximo
+        for (int tentativa = 0; tentativa < 6 && d.alvo() != null; tentativa++) {
+            BlockPos alvo = d.alvo();
+            if (preparar(level, golem, e, alvo, Acao.GUARDAR, item)) {
+                e.ultimaDecisao = d.nivel() + ": " + d.motivo();
+                depurar(golem, item, e.ultimaDecisao, alvo);
+                return;
+            }
+            bloquear(e, alvo, agora);
+            cands.removeIf(c -> c.alvo().equals(alvo));
+            d = Pontuador.decidir(item, cands);
         }
 
-        // 5) overflow
+        // overflow
         if (e.overflow != null && !e.falhas.contains(e.overflow.asLong()) && !bloqueado(e, e.overflow, agora)) {
             Container c = Baus.abrir(level, e.overflow);
-            if (c == null) {
-                Colmeia.removerBau(level, e.overflow);
+            if (c == null) {                      // bau quebrado: remove o overflow
+                Colmeia.remover(level, e.overflow);
                 e.overflow = null;
                 salvar(golem, e);
-            } else if (Inserir.podeReceber(c, item)) {
-                if (preparar(level, golem, e, e.overflow, Acao.GUARDAR)) return;
+            } else if (Inserir.capacidade(c, item) > 0) {
+                if (preparar(level, golem, e, e.overflow, Acao.GUARDAR, item)) {
+                    e.ultimaDecisao = "OVERFLOW: " + d.motivo();
+                    depurar(golem, item, e.ultimaDecisao, e.overflow);
+                    return;
+                }
                 bloquear(e, e.overflow, agora);
             }
         }
 
-        // 6) nada serve: volta ao bau de cobre
-        devolver(level, golem, e);
+        // nada serve: volta ao bau de cobre
+        e.ultimaDecisao = "DEVOLVER: " + d.motivo();
+        depurar(golem, item, e.ultimaDecisao, null);
+        devolver(level, golem, e, true);
     }
 
-    private static void devolver(ServerLevel level, Mob golem, EstadoGolem e) {
+    private static void devolver(ServerLevel level, Mob golem, EstadoGolem e, boolean semDestino) {
+        ItemStack mao = AdaptadorGolem.mao(golem);
+        if (semDestino && !mao.isEmpty() && Config.COMPARTILHAR_IGNORADOS.get()) {
+            Colmeia.marcarSemDestino(level, idItem(mao), level.getGameTime() + Config.IGNORAR_DURACAO_TICKS.get());
+        }
         BlockPos o = e.origem;
         if (o == null || Baus.abrir(level, o) == null) {
-            List<BlockPos> lista = Baus.origens(level, golem.blockPosition(),
-                    Config.HORIZONTAL_RANGE.get(), Config.VERTICAL_RANGE.get());
-            o = lista.isEmpty() ? null : lista.get(0);
+            atualizarCache(level, golem, e, level.getGameTime());
+            o = e.cacheOrigens.isEmpty() ? null : e.cacheOrigens.get(0);
         }
-        if (o != null && preparar(level, golem, e, o, Acao.DEVOLVER)) {
+        if (o != null && preparar(level, golem, e, o, Acao.DEVOLVER, ItemStack.EMPTY)) {
             e.origem = o;
             return;
         }
-        largar(level, golem, e);
+        largar(level, golem, e);   // sem origem alcancavel: larga o item no chao, nunca fica preso
     }
 
+    /** Larga o que sobrou no chao e ignora o item por um tempo. */
     private static void largar(ServerLevel level, Mob golem, EstadoGolem e) {
-        if (e.alvo != null) Colmeia.liberar(level, e.alvo, golem.getUUID());
+        Colmeia.liberarTudo(level, golem.getUUID());
         ItemStack mao = AdaptadorGolem.mao(golem);
         if (!mao.isEmpty()) {
             ignorar(e, mao, level.getGameTime());
@@ -268,42 +318,66 @@ public final class Controle {
         mudar(e, Fase.OCIOSO);
     }
 
-    // ------------------------------------------------------------------ INDO / ESPERANDO
+    private static void depurar(Mob golem, ItemStack item, String motivo, BlockPos alvo) {
+        if (!Config.DEPURACAO.get()) return;
+        GolemOrganizador.LOGGER.info("[golem {}] {}x {} -> {} ({})", golem.getId(), item.getCount(),
+                idItem(item), alvo == null ? "-" : alvo.toShortString(), motivo);
+    }
+
+    // ------------------------------------------------------------------ navegacao
 
     private static double alcance() {
-        return 1.2 + Config.ALCANCE_INTERACAO.get();
+        return Config.ALCANCE_INTERACAO.get();
+    }
+
+    /** Distancia entre a caixa do golem e a superficie do bloco (0 = encostado/dentro). */
+    private static double lacuna(Mob golem, BlockPos b) {
+        AABB g = golem.getBoundingBox();
+        double dx = Math.max(Math.max(b.getX() - g.maxX, g.minX - (b.getX() + 1)), 0.0);
+        double dy = Math.max(Math.max(b.getY() - g.maxY, g.minY - (b.getY() + 1)), 0.0);
+        double dz = Math.max(Math.max(b.getZ() - g.maxZ, g.minZ - (b.getZ() + 1)), 0.0);
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private static boolean perto(Mob golem, BlockPos alvo) {
-        double a = alcance();
-        return golem.position().distanceToSqr(Vec3.atCenterOf(alvo)) <= a * a;
+        return lacuna(golem, alvo) <= alcance();
     }
 
-    private static Path caminho(Mob golem, BlockPos alvo) {
-        Path p = golem.getNavigation().createPath(alvo, 1);
+    /** Caminho ate uma celula colada no bau (ou, se nao der, ate perto dele). Null se inalcancavel. */
+    private static Path caminho(ServerLevel level, Mob golem, BlockPos alvo) {
+        Set<BlockPos> celas = Baus.celasDeAcesso(level, alvo);
+        Path p = celas.isEmpty()
+                ? golem.getNavigation().createPath(alvo, 1)
+                : golem.getNavigation().createPath(celas, 1);
         if (p == null) return null;
+        if (p.canReach()) return p;
         Node fim = p.getEndNode();
         if (fim == null) return null;
-        double a = alcance();
-        double d = Vec3.atCenterOf(alvo).distanceToSqr(fim.x + 0.5, fim.y + 0.5, fim.z + 0.5);
-        return d <= a * a ? p : null;
+        double d = Vec3.atCenterOf(alvo).distanceTo(new Vec3(fim.x + 0.5, fim.y + 0.5, fim.z + 0.5));
+        return d <= 1.6 + alcance() ? p : null;
     }
 
-    private static boolean preparar(ServerLevel level, Mob golem, EstadoGolem e, BlockPos alvo, Acao acao) {
+    private static boolean refazerCaminho(ServerLevel level, Mob golem, EstadoGolem e) {
+        if (e.alvo == null) return false;
+        Path p = caminho(level, golem, e.alvo);
+        if (p == null) return false;
+        golem.getNavigation().moveTo(p, 1.0);
+        return true;
+    }
+
+    /** Define o alvo e comeca a andar. False se o bau nao e alcancavel. */
+    private static boolean preparar(ServerLevel level, Mob golem, EstadoGolem e, BlockPos alvo, Acao acao, ItemStack carga) {
         if (!perto(golem, alvo)) {
-            Path p = caminho(golem, alvo);
+            Path p = caminho(level, golem, alvo);
             if (p == null) return false;
             golem.getNavigation().moveTo(p, 1.0);
         }
-        if (e.alvo != null && !e.alvo.equals(alvo)) {
-            Colmeia.liberar(level, e.alvo, golem.getUUID());
-        }
+        Colmeia.liberarTudo(level, golem.getUUID());
+        if (acao == Acao.GUARDAR) Colmeia.reservar(level, alvo, golem.getUUID(), carga);
         e.alvo = alvo;
         e.acao = acao;
-        // Origem (PEGAR / DEVOLVER) nao e reservada para permitir varios golems em paralelo
-        if (acao != Acao.PEGAR && acao != Acao.DEVOLVER) {
-            Colmeia.reservar(level, alvo, golem.getUUID());
-        }
+        e.ultimaPos = null;
+        e.semProgresso = 0;
         mudar(e, Fase.INDO);
         return true;
     }
@@ -323,32 +397,46 @@ public final class Controle {
             falhaDeCaminho(level, golem, e);
             return;
         }
+
+        // reserva viva enquanto anda
+        if (e.acao == Acao.GUARDAR && e.ticksFase % 200 == 0) {
+            Colmeia.reservar(level, e.alvo, golem.getUUID(), AdaptadorGolem.mao(golem));
+        }
+
+        // travado no lugar? (checa a cada 1 s)
+        if (e.ticksFase % 20 == 0) {
+            Vec3 pos = golem.position();
+            if (e.ultimaPos != null && pos.distanceToSqr(e.ultimaPos) < 0.04) e.semProgresso++;
+            else e.semProgresso = 0;
+            e.ultimaPos = pos;
+            if (e.semProgresso >= 3) {
+                e.semProgresso = 0;
+                if (++e.retentativas > 3 || !refazerCaminho(level, golem, e)) {
+                    falhaDeCaminho(level, golem, e);
+                    return;
+                }
+            }
+        }
+
         if (golem.getNavigation().isDone()) {
-            if (++e.retentativas > 3) {
+            if (++e.retentativas > 3 || !refazerCaminho(level, golem, e)) {
                 falhaDeCaminho(level, golem, e);
                 return;
             }
-            Path p = caminho(golem, e.alvo);
-            if (p == null) {
-                falhaDeCaminho(level, golem, e);
-                return;
-            }
-            golem.getNavigation().moveTo(p, 1.0);
         }
         golem.getLookControl().setLookAt(Vec3.atCenterOf(e.alvo));
     }
 
     private static void falhaDeCaminho(ServerLevel level, Mob golem, EstadoGolem e) {
         golem.getNavigation().stop();
-        if (e.alvo != null) {
-            Colmeia.liberar(level, e.alvo, golem.getUUID());
-            bloquear(e, e.alvo, level.getGameTime());
-        }
+        Colmeia.liberarTudo(level, golem.getUUID());
+        BlockPos alvo = e.alvo;
+        if (alvo != null) bloquear(e, alvo, level.getGameTime());
         switch (e.acao) {
             case PEGAR -> mudar(e, Fase.OCIOSO);
             case DEVOLVER -> largar(level, golem, e);
             default -> {
-                if (e.alvo != null) e.falhas.add(e.alvo.asLong());
+                if (alvo != null) e.falhas.add(alvo.asLong());
                 e.redecisoes++;
                 mudar(e, Fase.DECIDINDO);
             }
@@ -356,7 +444,21 @@ public final class Controle {
     }
 
     private static void esperando(ServerLevel level, Mob golem, EstadoGolem e) {
-        if (e.alvo != null) golem.getLookControl().setLookAt(Vec3.atCenterOf(e.alvo));
+        if (e.alvo == null) {
+            mudar(e, AdaptadorGolem.mao(golem).isEmpty() ? Fase.OCIOSO : Fase.DECIDINDO);
+            return;
+        }
+        // empurrado para longe do bau durante a espera: volta a andar
+        if (!perto(golem, e.alvo)) {
+            if (++e.retentativas > 4 || !refazerCaminho(level, golem, e)) {
+                falhaDeCaminho(level, golem, e);
+                return;
+            }
+            e.fase = Fase.INDO;
+            e.ticksFase = 0;
+            return;
+        }
+        golem.getLookControl().setLookAt(Vec3.atCenterOf(e.alvo));
         if (--e.espera > 0) return;
         executar(level, golem, e);
     }
@@ -365,75 +467,88 @@ public final class Controle {
 
     private static void executar(ServerLevel level, Mob golem, EstadoGolem e) {
         long agora = level.getGameTime();
-        BlockPos alvo = e.alvo;
-        Container c = alvo == null ? null : Baus.abrir(level, alvo);
+        Container c = e.alvo == null ? null : Baus.abrir(level, e.alvo);
 
         switch (e.acao) {
             case PEGAR -> {
-                if (alvo != null) Colmeia.liberar(level, alvo, golem.getUUID());
-                if (c == null) { mudar(e, Fase.OCIOSO); return; }
-                for (int i = 0; i < c.getContainerSize(); i++) {
-                    ItemStack s = c.getItem(i);
-                    if (s.isEmpty() || ignorado(e, s, agora)) continue;
-                    int n = Math.min(Math.min(s.getCount(), Config.CARRY_SIZE.get()), s.getMaxStackSize());
-                    ItemStack tirado = c.removeItem(i, n);
-                    c.setChanged();
-                    AdaptadorGolem.definirMao(golem, tirado);
-                    e.origem = alvo;
-                    e.falhas.clear();
-                    e.redecisoes = 0;
-                    mudar(e, Fase.DECIDINDO);
+                if (c == null) {
+                    mudar(e, Fase.OCIOSO);
                     return;
                 }
-                mudar(e, Fase.OCIOSO);
+                ItemStack carga = ItemStack.EMPTY;
+                int limite = Config.CARRY_SIZE.get();
+                for (int i = 0; i < c.getContainerSize(); i++) {
+                    ItemStack s = c.getItem(i);
+                    if (s.isEmpty() || ignorado(level, e, s, agora)) continue;
+                    if (carga.isEmpty()) {
+                        limite = Math.min(limite, s.getMaxStackSize());
+                        carga = c.removeItem(i, Math.min(s.getCount(), limite));
+                        if (!Config.LOTE_ATIVO.get() || carga.getCount() >= limite) break;
+                    } else if (ItemStack.isSameItemSameComponents(s, carga) && carga.getCount() < limite) {
+                        int n = Math.min(s.getCount(), limite - carga.getCount());
+                        ItemStack extra = c.removeItem(i, n);
+                        carga.grow(extra.getCount());
+                        if (carga.getCount() >= limite) break;
+                    }
+                }
+                if (carga.isEmpty()) {
+                    mudar(e, Fase.OCIOSO);
+                    return;
+                }
+                c.setChanged();
+                AdaptadorGolem.definirMao(golem, carga);
+                e.origem = e.alvo;
+                e.falhas.clear();
+                e.redecisoes = 0;
+                mudar(e, Fase.DECIDINDO);
             }
             case INSPECIONAR -> {
-                if (alvo != null) Colmeia.liberar(level, alvo, golem.getUUID());
                 if (c != null) {
-                    Colmeia.atualizarBau(level, alvo, c);
-                    e.memoria.registrar(alvo, c);
+                    e.memoria.registrar(e.alvo, c);
+                    Colmeia.registro(level, e.alvo, c, true);
+                    Colmeia.marcarVisitado(level, e.alvo);
                     salvar(golem, e);
-                } else if (alvo != null) {
-                    Colmeia.removerBau(level, alvo);
-                    e.falhas.add(alvo.asLong());
+                } else if (e.alvo != null) {
+                    e.falhas.add(e.alvo.asLong());
                 }
                 mudar(e, Fase.DECIDINDO);
             }
             case GUARDAR -> {
-                if (alvo != null) Colmeia.liberar(level, alvo, golem.getUUID());
                 ItemStack mao = AdaptadorGolem.mao(golem);
+                Colmeia.liberarTudo(level, golem.getUUID());
                 if (c == null || mao.isEmpty()) {
-                    if (alvo != null) {
-                        Colmeia.removerBau(level, alvo);
-                        e.falhas.add(alvo.asLong());
-                    }
-                    mudar(e, Fase.DECIDINDO);
+                    if (e.alvo != null) e.falhas.add(e.alvo.asLong());
+                    mudar(e, mao.isEmpty() ? Fase.OCIOSO : Fase.DECIDINDO);
                     return;
                 }
                 ItemStack resto = Inserir.inserir(c, mao, Config.PRIORIZAR_PILHAS.get());
                 c.setChanged();
                 AdaptadorGolem.definirMao(golem, resto.isEmpty() ? ItemStack.EMPTY : resto);
-                Colmeia.atualizarBau(level, alvo, c);
-                e.memoria.registrar(alvo, c);
+                e.memoria.registrar(e.alvo, c);
+                Colmeia.registro(level, e.alvo, c, true);
+                Colmeia.marcarVisitado(level, e.alvo);
                 salvar(golem, e);
                 if (resto.isEmpty()) {
+                    e.cooldownAte = 0;           // ja procura o proximo trabalho
                     mudar(e, Fase.OCIOSO);
                 } else {
-                    e.falhas.add(alvo.asLong());
+                    e.falhas.add(e.alvo.asLong());
                     mudar(e, Fase.DECIDINDO);
                 }
             }
             case DEVOLVER -> {
-                if (alvo != null) Colmeia.liberar(level, alvo, golem.getUUID());
                 ItemStack mao = AdaptadorGolem.mao(golem);
-                if (mao.isEmpty()) { mudar(e, Fase.OCIOSO); return; }
+                if (mao.isEmpty()) {
+                    mudar(e, Fase.OCIOSO);
+                    return;
+                }
                 ignorar(e, mao, agora);
                 if (c != null) {
                     ItemStack resto = Inserir.inserir(c, mao, false);
                     c.setChanged();
                     AdaptadorGolem.definirMao(golem, resto.isEmpty() ? ItemStack.EMPTY : resto);
                 }
-                largar(level, golem, e);
+                largar(level, golem, e);   // se sobrou algo, larga no chao; senao so volta ao ocioso
             }
         }
     }
@@ -444,9 +559,10 @@ public final class Controle {
         return BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
     }
 
-    private static boolean ignorado(EstadoGolem e, ItemStack s, long agora) {
+    private static boolean ignorado(ServerLevel level, EstadoGolem e, ItemStack s, long agora) {
         Long ate = e.ignorados.get(idItem(s));
-        return ate != null && ate > agora;
+        if (ate != null && ate > agora) return true;
+        return Colmeia.semDestino(level, idItem(s));
     }
 
     private static void ignorar(EstadoGolem e, ItemStack s, long agora) {

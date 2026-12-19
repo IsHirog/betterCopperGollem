@@ -3,6 +3,7 @@ package br.mod.golemorganizador.bau;
 import br.mod.golemorganizador.Config;
 import br.mod.golemorganizador.GolemOrganizador;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier; // se nao existir, troque por ResourceLocation
@@ -22,7 +23,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Tudo que envolve achar e abrir recipientes no mundo. */
 public final class Baus {
@@ -100,6 +103,31 @@ public final class Baus {
         }
         r.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
         return r;
+    }
+
+    /**
+     * Celulas livres coladas no bau (as duas metades, se for duplo): o golem anda ate uma delas.
+     * Usado como alvo da navegacao em vez do bloco do bau (que e solido).
+     */
+    public static Set<BlockPos> celasDeAcesso(ServerLevel level, BlockPos canon) {
+        List<BlockPos> partes = new ArrayList<>();
+        partes.add(canon);
+        BlockState s = level.getBlockState(canon);
+        if (s.getBlock() instanceof ChestBlock && s.hasProperty(ChestBlock.TYPE)
+                && s.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            partes.add(canon.relative(ChestBlock.getConnectedDirection(s)));
+        }
+        Set<BlockPos> celas = new LinkedHashSet<>();
+        for (BlockPos parte : partes) {
+            for (Direction d : Direction.values()) {
+                BlockPos c = parte.relative(d);
+                if (partes.contains(c)) continue;
+                if (level.getBlockState(c).getCollisionShape(level, c).isEmpty()) {
+                    celas.add(c.immutable());
+                }
+            }
+        }
+        return celas;
     }
 
     private Baus() {}

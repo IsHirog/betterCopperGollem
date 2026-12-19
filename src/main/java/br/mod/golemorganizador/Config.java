@@ -2,7 +2,7 @@ package br.mod.golemorganizador;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** Todas as configuracoes. Arquivo gerado em config/golemorganizador-common.toml */
+/** Todas as configuracoes. O arquivo golemorganizador-*.toml e gerado pelo NeoForge. */
 public final class Config {
     private static final ModConfigSpec.Builder B = new ModConfigSpec.Builder();
 
@@ -17,6 +17,8 @@ public final class Config {
     public static final ModConfigSpec.IntValue INTERVALO_OCIOSO;
     public static final ModConfigSpec.DoubleValue VELOCIDADE;
     public static final ModConfigSpec.DoubleValue VIDA_MAXIMA;
+    public static final ModConfigSpec.BooleanValue LOTE_ATIVO;
+    public static final ModConfigSpec.BooleanValue DEPURACAO;
 
     // --- recipientes ---
     public static final ModConfigSpec.BooleanValue BARRIS;
@@ -28,10 +30,18 @@ public final class Config {
     public static final ModConfigSpec.BooleanValue LER_A_DISTANCIA;
     public static final ModConfigSpec.BooleanValue PRIORIZAR_PILHAS;
     public static final ModConfigSpec.BooleanValue PERMITIR_BAU_VAZIO;
+    public static final ModConfigSpec.BooleanValue MOLDURA_ESTRITA;
+    public static final ModConfigSpec.BooleanValue SEMELHANCA_ATIVA;
+    public static final ModConfigSpec.DoubleValue SEMELHANCA_MINIMA;
     public static final ModConfigSpec.DoubleValue PESO_ITEM_IGUAL;
     public static final ModConfigSpec.DoubleValue PESO_CATEGORIA;
     public static final ModConfigSpec.DoubleValue PESO_FORCADO;
     public static final ModConfigSpec.DoubleValue PONTUACAO_MINIMA;
+
+    // --- colmeia (varios golens) ---
+    public static final ModConfigSpec.IntValue RESERVA_TTL_TICKS;
+    public static final ModConfigSpec.IntValue CACHE_VARREDURA_TICKS;
+    public static final ModConfigSpec.BooleanValue COMPARTILHAR_IGNORADOS;
 
     // --- trava anti-preso ---
     public static final ModConfigSpec.IntValue IGNORAR_DURACAO_TICKS;
@@ -44,6 +54,8 @@ public final class Config {
                 .define("ativo", true);
         CARRY_SIZE = B.comment("Quantos itens o golem carrega de uma vez")
                 .defineInRange("carry_size", 16, 1, 64);
+        LOTE_ATIVO = B.comment("Ao pegar um item, junta pilhas do mesmo item do bau de cobre ate encher a carga (menos viagens)")
+                .define("lote_ativo", true);
         HORIZONTAL_RANGE = B.comment("Alcance horizontal de busca por baus, em blocos")
                 .defineInRange("horizontal_range", 64, 4, 256);
         VERTICAL_RANGE = B.comment("Alcance vertical de busca por baus, em blocos")
@@ -52,7 +64,7 @@ public final class Config {
                 .defineInRange("max_chests", 24, 1, 500);
         TEMPO_INTERACAO = B.comment("Tempo parado diante de um bau, em ticks (20 = 1 s)")
                 .defineInRange("tempo_interacao", 40, 1, 300);
-        ALCANCE_INTERACAO = B.comment("Alcance do golem em blocos. Acima de 1 ele alcanca baus atras de paredes finas")
+        ALCANCE_INTERACAO = B.comment("Distancia maxima (da superficie do bau ate o golem) para mexer no bau. 1 = encostado. Acima de 1 ele alcanca baus atras de paredes finas")
                 .defineInRange("alcance_interacao", 1.0, 0.5, 8.0);
         INTERVALO_OCIOSO = B.comment("De quantos em quantos ticks o golem parado procura trabalho")
                 .defineInRange("intervalo_ocioso", 20, 5, 200);
@@ -60,6 +72,8 @@ public final class Config {
                 .defineInRange("velocidade", 1.0, 0.5, 5.0);
         VIDA_MAXIMA = B.comment("Vida maxima, aplicada so a golens novos")
                 .defineInRange("vida_maxima", 12.0, 6.0, 64.0);
+        DEPURACAO = B.comment("Escreve no log do jogo cada decisao dos golens (util para entender por que um item foi para um bau)")
+                .define("depuracao", false);
         B.pop();
 
         B.push("recipientes");
@@ -76,16 +90,31 @@ public final class Config {
                 .define("ler_a_distancia", true);
         PRIORIZAR_PILHAS = B.comment("Completar pilhas existentes antes de usar slot vazio")
                 .define("priorizar_pilhas", true);
-        PERMITIR_BAU_VAZIO = B.comment("Se nenhum bau for adequado, usar um bau vazio")
+        PERMITIR_BAU_VAZIO = B.comment("Se nenhum bau for adequado, usar um bau vazio sem moldura")
                 .define("permitir_bau_vazio", true);
+        MOLDURA_ESTRITA = B.comment("true: se existe bau com moldura que combina com o item mas ele esta cheio, o item vai para diversos/overflow e nunca para um bau de outro assunto")
+                .define("moldura_estrita", true);
+        SEMELHANCA_ATIVA = B.comment("Agrupar itens parecidos (mesmo tipo: escadas de qualquer madeira, la de qualquer cor...)")
+                .define("semelhanca_ativa", true);
+        SEMELHANCA_MINIMA = B.comment("Nota minima de semelhanca (0 a 1). 0.5 = mesmo tipo de item")
+                .defineInRange("semelhanca_minima", 0.5, 0.1, 1.0);
         PESO_ITEM_IGUAL = B.comment("Pontos quando o bau ja tem o mesmo item")
                 .defineInRange("peso_item_igual", 100.0, 0.0, 1000.0);
         PESO_CATEGORIA = B.comment("Pontos maximos por categoria em comum (vezes a fatia da categoria no bau, de 0 a 1)")
                 .defineInRange("peso_categoria", 60.0, 0.0, 1000.0);
         PESO_FORCADO = B.comment("Pontos extras quando uma moldura do bau combina com o item")
                 .defineInRange("peso_forcado", 200.0, 0.0, 1000.0);
-        PONTUACAO_MINIMA = B.comment("Abaixo disso o bau nao e considerado adequado")
+        PONTUACAO_MINIMA = B.comment("Abaixo disso o bau nao e considerado adequado pela categoria")
                 .defineInRange("pontuacao_minima", 15.0, 0.0, 1000.0);
+        B.pop();
+
+        B.push("colmeia");
+        RESERVA_TTL_TICKS = B.comment("Quanto tempo um golem segura a reserva de espaco num bau, em ticks (600 = 30 s)")
+                .defineInRange("reserva_ttl_ticks", 600, 100, 6000);
+        CACHE_VARREDURA_TICKS = B.comment("De quantos em quantos ticks cada golem refaz a busca por baus")
+                .defineInRange("cache_varredura_ticks", 40, 10, 400);
+        COMPARTILHAR_IGNORADOS = B.comment("Quando um golem descobre que um item nao tem destino, todos os golens da dimensao o ignoram pelo mesmo tempo")
+                .define("compartilhar_ignorados", true);
         B.pop();
 
         B.push("anti_preso");

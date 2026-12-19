@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:music_discs",
+    "minecraft:note_block",
+    "minecraft:jukebox",
+    {"id": "minecraft:goat_horn", "required": false}
+  ]
+}

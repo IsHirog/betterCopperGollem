@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "golemorganizador"
-version = "0.2.0"
+version = "0.3.0"
 displayName = "Golem Organizador"
 description = '''
 Golem de cobre que entende o contexto dos baus e organiza seus itens sozinho.

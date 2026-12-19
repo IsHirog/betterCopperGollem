@@ -2,9 +2,11 @@ package br.mod.golemorganizador.golem;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +25,19 @@ public final class EstadoGolem {
     public int espera;
     public int retentativas;
     public int redecisoes;
+    public long cooldownAte;
+
+    /** Anti-travamento: posicao de ha 1 s e quantas vezes seguidas nao saiu do lugar. */
+    public Vec3 ultimaPos;
+    public int semProgresso;
+
+    /** Cache da varredura de baus (cada golem refaz de tempos em tempos). */
+    public List<BlockPos> cacheOrigens;
+    public List<BlockPos> cacheDestinos;
+    public long cacheTick = -100000L;
+
+    /** Por que o golem escolheu o ultimo destino (aparece ao agachar + graveto no golem). */
+    public String ultimaDecisao = "(ainda nao decidiu nada)";
 
     /** Baus que ja falharam para o item atual. */
     public final Set<Long> falhas = new HashSet<>();

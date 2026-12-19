@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "#minecraft:rails", "required": false},
+    {"id": "#minecraft:boats", "required": false},
+    {"id": "#minecraft:chest_boats", "required": false},
+    {"id": "minecraft:rail", "required": false},
+    {"id": "minecraft:powered_rail", "required": false},
+    {"id": "minecraft:detector_rail", "required": false},
+    {"id": "minecraft:activator_rail", "required": false},
+    {"id": "minecraft:minecart", "required": false},
+    {"id": "minecraft:chest_minecart", "required": false},
+    {"id": "minecraft:furnace_minecart", "required": false},
+    {"id": "minecraft:hopper_minecart", "required": false},
+    {"id": "minecraft:tnt_minecart", "required": false},
+    {"id": "minecraft:saddle", "required": false},
+    {"id": "minecraft:lead", "required": false},
+    {"id": "minecraft:carrot_on_a_stick", "required": false},
+    {"id": "minecraft:warped_fungus_on_a_stick", "required": false}
+  ]
+}

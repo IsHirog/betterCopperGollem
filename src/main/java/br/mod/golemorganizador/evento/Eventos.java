@@ -3,13 +3,12 @@ package br.mod.golemorganizador.evento;
 import br.mod.golemorganizador.Config;
 import br.mod.golemorganizador.bau.Baus;
 import br.mod.golemorganizador.bau.Colmeia;
-import br.mod.golemorganizador.bau.Molduras;
-import br.mod.golemorganizador.categoria.PerfilBau;
+import br.mod.golemorganizador.categoria.Categorias;
+import br.mod.golemorganizador.comando.Comandos;
 import br.mod.golemorganizador.golem.AdaptadorGolem;
 import br.mod.golemorganizador.golem.Controle;
 import br.mod.golemorganizador.golem.EstadoGolem;
 import br.mod.golemorganizador.livro.Livro;
-import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -26,10 +25,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 import java.util.HashMap;
@@ -50,6 +51,22 @@ public final class Eventos {
     private static final Map<UUID, Selecao> SELECOES = new HashMap<>();
 
     private Eventos() {}
+
+    // ------------------------------------------------------------------ ciclo de vida do mundo
+
+    /** Descobre as categorias (tags golemorganizador:categoria/*) sempre que as tags carregam. */
+    @SubscribeEvent
+    public static void aoTagsAtualizadas(TagsUpdatedEvent ev) {
+        Categorias.recarregar();
+    }
+
+    /** Fechou o mundo: limpa tudo que e estatico (senao vaza para o proximo mundo no singleplayer). */
+    @SubscribeEvent
+    public static void aoPararServidor(ServerStoppedEvent ev) {
+        Colmeia.limparTudo();
+        Controle.limparTudo();
+        SELECOES.clear();
+    }
 
     // ------------------------------------------------------------------ golem
 
@@ -77,7 +94,11 @@ public final class Eventos {
 
     // ------------------------------------------------------------------ interacao com o golem
 
-    /** Agachar + mao vazia = esquecer. Agachar + redstone = selecionar para overflow. */
+    /**
+     * Agachar + mao vazia = esquecer.
+     * Agachar + redstone = selecionar para overflow.
+     * Agachar + graveto = ver o que o golem esta fazendo.
+     */
     @SubscribeEvent
     public static void aoInteragirEntidade(PlayerInteractEvent.EntityInteract ev) {
         if (ev.getHand() != InteractionHand.MAIN_HAND) return;
@@ -87,16 +108,25 @@ public final class Eventos {
         ItemStack mao = p.getMainHandItem();
         boolean vazia = mao.isEmpty();
         boolean redstone = mao.is(Items.REDSTONE);
-        if (!vazia && !redstone) return;
+        boolean graveto = mao.is(Items.STICK);
+        if (!vazia && !redstone && !graveto) return;
 
         ev.setCancellationResult(InteractionResult.SUCCESS);
         ev.setCanceled(true);
         if (ev.getLevel().isClientSide()) return;
         ServerLevel level = (ServerLevel) ev.getLevel();
 
+        if (graveto) {
+            p.sendSystemMessage(Component.literal("§2§lGolem§r §7(id " + golem.getId() + ")"));
+            for (String linha : Controle.descrever(golem)) {
+                p.sendSystemMessage(Component.literal("§7• §r" + linha));
+            }
+            return;
+        }
+
         if (vazia) {
             Controle.esquecer(golem);
-            p.sendSystemMessage(Component.literal("Golem: memoria e overflow apagados."));
+            p.sendSystemMessage(Component.literal("§eGolem:§r memória e overflow apagados."));
             return;
         }
 
@@ -110,10 +140,10 @@ public final class Eventos {
         s.golems.add(golem.getUUID());
 
         BlockPos of = Controle.estado(golem).overflow;
-        String atual = of == null ? "sem bau de overflow ainda"
+        String atual = of == null ? "sem baú de overflow ainda"
                 : "overflow atual em " + of.getX() + " " + of.getY() + " " + of.getZ();
-        p.sendSystemMessage(Component.literal("Golem selecionado (" + s.golems.size() + "), " + atual
-                + ". Clique com redstone num bau ou barril em ate 30 s."));
+        p.sendSystemMessage(Component.literal("§eGolem selecionado§r (" + s.golems.size() + "), " + atual
+                + ". Clique com redstone num baú ou barril em até 30 s."));
     }
 
     // ------------------------------------------------------------------ cliques em blocos
@@ -135,7 +165,7 @@ public final class Eventos {
             BlockState estado = level.getBlockState(pos);
             Container c = Baus.abrir(level, pos);
             if (c == null || Baus.ehOrigem(estado)) {
-                p.sendSystemMessage(Component.literal("Isso nao serve como overflow (use um bau, barril ou shulker)."));
+                p.sendSystemMessage(Component.literal("Isso não serve como overflow (use um baú, barril ou shulker)."));
                 return;
             }
             BlockPos canon = Baus.canonico(level, pos);
@@ -150,7 +180,7 @@ public final class Eventos {
                 }
             }
             SELECOES.remove(p.getUUID());
-            p.sendSystemMessage(Component.literal("Overflow definido para " + n + " golem(s)."));
+            p.sendSystemMessage(Component.literal("§aOverflow definido§r para " + n + " golem(s)."));
             return;
         }
 
@@ -160,26 +190,24 @@ public final class Eventos {
             if (c == null) return;
             cancelar(ev);
             BlockPos canon = Baus.canonico(level, pos);
-            PerfilBau perfil = PerfilBau.de(c);
-            Molduras m = Molduras.ler(level, canon);
-            Colmeia.RegistroBau reg = Colmeia.atualizarBau(level, canon, c);
-            UUID reserva = Colmeia.quemReservou(level, canon);
+            Colmeia.RegistroBau reg = Colmeia.registro(level, canon, c, true);
 
-            p.sendSystemMessage(Component.literal("Categorias deste bau: " + perfil.resumo()));
-            p.sendSystemMessage(Component.literal("Molduras: " + m.itens().size() + " item(ns)"
-                    + (m.diversos() ? ", marcado como DIVERSOS" : "")));
-            p.sendSystemMessage(Component.literal("Colmeia: pos canonica " + canon.getX() + " " + canon.getY() + " " + canon.getZ()
-                    + (reg.cheio ? " [CHEIO]" : " [COM ESPACO]")
-                    + (reserva != null ? " | Reservado por golem" : " | Livre")));
+            p.sendSystemMessage(Component.literal("§2§lBaú§r §7" + canon.getX() + " " + canon.getY() + " " + canon.getZ()));
+            p.sendSystemMessage(Component.literal("§7• §rAssunto: " + reg.perfil.resumo()));
+            String molduras = reg.molduras.itens().size() + " item(ns)";
+            if (reg.molduras.diversos()) molduras += ", marcado como DIVERSOS";
+            p.sendSystemMessage(Component.literal("§7• §rMolduras: " + molduras));
+            p.sendSystemMessage(Component.literal("§7• §rEspaço: " + (reg.cheio ? "§c[CHEIO]" : "§a[COM ESPAÇO]")));
+            p.sendSystemMessage(Component.literal("§7• §rReservas: " + Colmeia.descreverReservas(level, canon)));
         }
     }
 
-    private static void cancelar(PlayerInteractEvent.RightClickBlock ev) {
+    private static void cancelar(PlayerInteractEvent ev) {
         ev.setCancellationResult(InteractionResult.SUCCESS);
         ev.setCanceled(true);
     }
 
-    // ------------------------------------------------------------------ livro e comando
+    // ------------------------------------------------------------------ livro e comandos
 
     @SubscribeEvent
     public static void aoLogar(PlayerEvent.PlayerLoggedInEvent ev) {
@@ -192,11 +220,6 @@ public final class Eventos {
 
     @SubscribeEvent
     public static void aoRegistrarComandos(RegisterCommandsEvent ev) {
-        ev.getDispatcher().register(Commands.literal("golemorganizador")
-                .then(Commands.literal("livro").executes(ctx -> {
-                    ServerPlayer jogador = ctx.getSource().getPlayerOrException();
-                    Livro.dar(jogador);
-                    return 1;
-                })));
+        Comandos.registrar(ev.getDispatcher());
     }
 }

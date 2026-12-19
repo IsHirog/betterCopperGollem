@@ -1,0 +1,21 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "#minecraft:banners", "required": false},
+    {"id": "#minecraft:beds", "required": false},
+    {"id": "#minecraft:candles", "required": false},
+    {"id": "#minecraft:wool_carpets", "required": false},
+    {"id": "minecraft:painting", "required": false},
+    {"id": "minecraft:item_frame", "required": false},
+    {"id": "minecraft:glow_item_frame", "required": false},
+    {"id": "minecraft:flower_pot", "required": false},
+    {"id": "minecraft:armor_stand", "required": false},
+    {"id": "minecraft:lantern", "required": false},
+    {"id": "minecraft:soul_lantern", "required": false},
+    {"id": "minecraft:torch", "required": false},
+    {"id": "minecraft:soul_torch", "required": false},
+    {"id": "minecraft:bookshelf", "required": false},
+    {"id": "minecraft:music_disc_cat", "required": false},
+    {"id": "#minecraft:music_discs", "required": false}
+  ]
+}

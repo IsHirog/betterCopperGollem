@@ -16,6 +16,22 @@ public final class Inserir {
                 && bi.getBlock() instanceof ShulkerBoxBlock;
     }
 
+    /** Quantos itens do tipo informado ainda cabem no container. */
+    public static int capacidade(Container c, ItemStack s) {
+        if (s.isEmpty() || proibido(c, s)) return 0;
+        int max = Math.min(s.getMaxStackSize(), c.getMaxStackSize());
+        int total = 0;
+        for (int i = 0; i < c.getContainerSize(); i++) {
+            ItemStack a = c.getItem(i);
+            if (a.isEmpty()) {
+                if (c.canPlaceItem(i, s)) total += max;
+            } else if (a.getCount() < max && ItemStack.isSameItemSameComponents(a, s)) {
+                total += max - a.getCount();
+            }
+        }
+        return total;
+    }
+
     /** Verifica se pelo menos parte do item cabe no container. */
     public static boolean podeReceber(Container c, ItemStack s) {
         if (s.isEmpty() || proibido(c, s)) return false;

@@ -6,6 +6,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,11 @@ public final class PerfilBau {
         return amostras.isEmpty();
     }
 
+    /** Pilhas (copias) que existem no bau. Somente leitura. */
+    public List<ItemStack> itens() {
+        return Collections.unmodifiableList(amostras);
+    }
+
     /** Fatia (0 a 1) do bau que pertence a categoria. Itens em varias categorias contam em todas. */
     public double fatia(TagKey<Item> categoria) {
         if (totalItens == 0) return 0.0;
@@ -54,6 +60,15 @@ public final class PerfilBau {
             if (ItemStack.isSameItem(a, item)) return true;
         }
         return false;
+    }
+
+    /** Quantos itens iguais ao informado existem no bau. */
+    public int quantidadeDe(ItemStack item) {
+        int n = 0;
+        for (ItemStack a : amostras) {
+            if (ItemStack.isSameItem(a, item)) n += a.getCount();
+        }
+        return n;
     }
 
     /** Texto para depuracao, ex.: "organico 62%, construcao 10%". */
