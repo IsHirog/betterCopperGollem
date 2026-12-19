@@ -139,13 +139,13 @@ public final class Comandos {
     private static int kit(CommandSourceStack src) throws CommandSyntaxException {
         ServerPlayer p = src.getPlayerOrException();
         if (!soCriativo(p)) return 0;
-        Livro.entregar(p, new ItemStack(Blocks.COPPER_CHEST.asItem(), 1));
+        Livro.entregar(p, new ItemStack(Estacao.item("copper_chest"), 1));
         Livro.entregar(p, new ItemStack(Items.CHEST, 8));
         Livro.entregar(p, new ItemStack(Items.BARREL, 2));
         Livro.entregar(p, new ItemStack(Items.ITEM_FRAME, 12));
         Livro.entregar(p, new ItemStack(Items.REDSTONE, 8));
         Livro.entregar(p, new ItemStack(Items.STICK, 1));
-        Livro.entregar(p, new ItemStack(Items.COPPER_BLOCK, 2));
+        Livro.entregar(p, new ItemStack(Estacao.item("copper_block"), 2));
         Livro.entregar(p, new ItemStack(Items.CARVED_PUMPKIN, 2));
         Livro.dar(p);
         msg(p, "§aKit entregue.§r Copper block + abóbora esculpida = golem. Graveto agachado mostra o que o golem pensa.");

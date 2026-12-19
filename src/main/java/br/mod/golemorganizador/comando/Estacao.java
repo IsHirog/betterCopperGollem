@@ -3,6 +3,8 @@ package br.mod.golemorganizador.comando;
 import br.mod.golemorganizador.bau.Baus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier; // se nao existir, troque por ResourceLocation
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,6 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -52,7 +55,7 @@ public final class Estacao {
             new ItemStack(Items.OAK_STAIRS, 8), new ItemStack(Items.SPRUCE_STAIRS, 8),
             new ItemStack(Items.WHEAT_SEEDS, 10), new ItemStack(Items.BONE, 6),
             new ItemStack(Items.GLASS_BOTTLE, 5), new ItemStack(Items.RAIL, 8),
-            new ItemStack(Items.RED_WOOL, 4), new ItemStack(Items.BLUE_WOOL, 4),
+            new ItemStack(Items.DIAMOND, 2), new ItemStack(Items.COAL, 10),
             new ItemStack(Items.MUSIC_DISC_CAT, 1));
 
     public static void construir(ServerPlayer p) {
@@ -77,7 +80,7 @@ public final class Estacao {
 
         // 0: bau de cobre (origem) com itens de exemplo
         BlockPos cobre = base;
-        level.setBlock(cobre, Blocks.COPPER_CHEST.defaultBlockState().setValue(ChestBlock.FACING, paraJogador), 3);
+        level.setBlock(cobre, comFrente(bloco("copper_chest").defaultBlockState(), paraJogador), 3);
         Container origem = Baus.abrir(level, cobre);
         if (origem != null) {
             for (int s = 0; s < AMOSTRA.size() && s < origem.getContainerSize(); s++) {
@@ -98,7 +101,7 @@ public final class Estacao {
 
         // golem: bloco de cobre + abobora esculpida no corredor
         BlockPos golem = base.relative(direita, 2).relative(paraJogador, 2);
-        level.setBlock(golem, Blocks.COPPER_BLOCK.defaultBlockState(), 3);
+        level.setBlock(golem, bloco("copper_block").defaultBlockState(), 3);
         level.setBlock(golem.above(), Blocks.CARVED_PUMPKIN.defaultBlockState()
                 .setValue(HorizontalDirectionalBlock.FACING, paraJogador), 3);
 
@@ -106,6 +109,20 @@ public final class Estacao {
         p.sendSystemMessage(Component.literal("§7• §rBaú de cobre com itens de exemplo à esquerda; um baú por assunto com moldura; diversos; barril de overflow."));
         p.sendSystemMessage(Component.literal("§7• §rSe o golem não nasceu: bloco de cobre + abóbora esculpida no corredor."));
         p.sendSystemMessage(Component.literal("§7• §rUse /golemorganizador testar com um item na mão para ver a nota de cada baú."));
+    }
+
+    /** Bloco do vanilla pelo nome (blocos de cobre agora sao colecoes, entao busco no registro). */
+    public static Block bloco(String path) {
+        return BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("minecraft", path));
+    }
+
+    /** Item do vanilla pelo nome. */
+    public static Item item(String path) {
+        return BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("minecraft", path));
+    }
+
+    private static BlockState comFrente(BlockState estado, Direction direcao) {
+        return estado.hasProperty(ChestBlock.FACING) ? estado.setValue(ChestBlock.FACING, direcao) : estado;
     }
 
     private static void bauComMoldura(ServerLevel level, BlockPos pos, Direction frente, ItemStack icone) {
